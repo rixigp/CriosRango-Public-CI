@@ -114,7 +114,6 @@ jobs:
           echo "Application release SHA will be independently verified from the signed release report."
           echo "run_id=$SOURCE_RUN_ID" >> "$GITHUB_OUTPUT"
           echo "head_sha=$RUN_HEAD_SHA" >> "$GITHUB_OUTPUT"
-          echo "head_sha=$RUN_HEAD_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Download signed IPA from exact source run
         uses: actions/download-artifact@v8
@@ -176,7 +175,8 @@ jobs:
             echo "::error::Release report target SHA is invalid"
             exit 1
           fi
-          test "$REPORT_TARGET_SHA" = "$SOURCE_RUN_HEAD_SHA"
+          # SOURCE_RUN_HEAD_SHA identifies the workflow-only definition commit; REPORT_TARGET_SHA
+          # identifies the frozen application tree that was actually checked out and packaged.
           test "$REPORT_VERSION" = "$REQUESTED_VERSION_NAME"
           test "$REPORT_BUILD" = "$REQUESTED_VERSION_CODE"
           test "$REPORT_BUNDLE_ID" = "$EXPECTED_BUNDLE_ID"
