@@ -39,7 +39,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...$GITHUB_SHA" > "$COMPARE_JSON"
           COMPARE_STATUS="$(jq -r '.status' "$COMPARE_JSON")"
           [[ "$COMPARE_STATUS" == "ahead" || "$COMPARE_STATUS" == "identical" ]] || { echo "::error::Workflow HEAD is not a descendant of the approved application SHA"; exit 1; }
-          jq -e '([.files[]?.filename | select(startswith(".github/workflows/"))] | length) == (.files | length)' "$COMPARE_JSON" >/dev/null || { echo "::error::Commits after the approved application SHA include non-workflow changes"; exit 1; }
+          jq -e '([(.files // [])[]?.filename | select(startswith(".github/workflows/"))] | length) == ((.files // []) | length)' "$COMPARE_JSON" >/dev/null || { echo "::error::Commits after the approved application SHA include non-workflow changes"; exit 1; }
           echo "Application release SHA: $TARGET_SHA"
           echo "Workflow definition SHA: $GITHUB_SHA"
           echo "Post-release changes are restricted to .github/workflows/**."
@@ -619,12 +619,12 @@ jobs:
           echo "dSYM bundle count: $DSYM_COUNT"
           find "$DSYM_DIR" -mindepth 1 -maxdepth 1 -type d -name '*.dSYM' -print
 
-          REPORT="$GITHUB_WORKSPACE/CriosRango-v${EXPECTED_VERSION_NAME}-build${EXPECTED_VERSION_CODE}-ios-release-report.txt"
+          REPORT="$GITHUB_WORKSPACE/CriosRango-v${VERSION_NAME}-build${VERSION_CODE}-ios-release-report.txt"
           {
             echo "IOS DISTRIBUTION RELEASE REPORT"
             echo "target_sha=${TARGET_SHA}"
-            echo "version=${EXPECTED_VERSION_NAME}"
-            echo "build=${EXPECTED_VERSION_CODE}"
+            echo "version=${VERSION_NAME}"
+            echo "build=${VERSION_CODE}"
             echo "bundle_id=${EXPECTED_BUNDLE_ID}"
             echo "bundle_package_type=APPL"
             echo "team_id=${EXPECTED_TEAM_ID}"

@@ -35,7 +35,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ inputs.target_sha || ' 0fa945227d00b057271969e002898c6f463aa5dd ' }}
+          TARGET_SHA: ${{ inputs.target_sha || '0fa945227d00b057271969e002898c6f463aa5dd' }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF" == "refs/heads/$EXPECTED_BRANCH" && ( "$EXPECTED_BRANCH" == "develop-1.0.5" || "$EXPECTED_BRANCH" =~ ^develop/1\.0\.[0-9]+$ ) ]] || { echo "::error::Workflow is restricted to develop/1.0.x release branches plus develop-1.0.5; found $EXPECTED_BRANCH"; exit 1; }
@@ -45,7 +45,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...$GITHUB_SHA" > "$COMPARE_JSON"
           COMPARE_STATUS="$(jq -r '.status' "$COMPARE_JSON")"
           [[ "$COMPARE_STATUS" == "ahead" || "$COMPARE_STATUS" == "identical" ]] || { echo "::error::Workflow HEAD is not a descendant of the approved application SHA"; exit 1; }
-          jq -e '([.files[]?.filename | select(startswith(".github/workflows/"))] | length) == (.files | length)' "$COMPARE_JSON" >/dev/null || { echo "::error::Commits after the approved application SHA include non-workflow changes"; exit 1; }
+          jq -e '([(.files // [])[]?.filename | select(startswith(".github/workflows/"))] | length) == ((.files // []) | length)' "$COMPARE_JSON" >/dev/null || { echo "::error::Commits after the approved application SHA include non-workflow changes"; exit 1; }
           echo "Validation target SHA: $TARGET_SHA"
           echo "Workflow definition SHA: $GITHUB_SHA"
           echo "Post-release changes are restricted to .github/workflows/**."
