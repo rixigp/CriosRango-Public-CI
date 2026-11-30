@@ -8,6 +8,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.LocalShipping
@@ -249,12 +250,23 @@ fun StoreCheckoutScreen(
                     shape = RoundedCornerShape(12.dp),
                     color = CheckoutUiSoftGreen
                 ) {
-                    Text(
-                        text = "Sumarás ${formatEarnedPoints(earnedPoints)} puntos con esta compra",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = CheckoutUiGreen
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = null,
+                            tint = CheckoutUiGreen,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "Sumarás ${formatEarnedPoints(earnedPoints)} puntos con esta compra",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CheckoutUiGreen
+                        )
+                    }
                 }
             }
         }
