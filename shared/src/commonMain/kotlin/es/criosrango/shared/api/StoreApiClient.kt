@@ -1,7 +1,5 @@
 package es.criosrango.shared.api
 
-import es.criosrango.shared.crCheckoutPointsDebug
-
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLPathPart
@@ -219,11 +217,6 @@ class StoreApiClient(
         val response: CheckoutResponse = executeCart {
             client.get(baseUrl + "checkout") { sessionHeaders() }
         }
-        crCheckoutPointsDebug(
-            "HTTP: extensions=${response.extensions != null} " +
-                "criosrango=${response.extensions?.criosRango != null} " +
-                "earned_points=${response.extensions?.criosRango?.earnedPoints ?: "null"}"
-        )
         return response
     }
 
