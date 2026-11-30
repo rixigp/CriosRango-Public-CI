@@ -87,7 +87,6 @@ class StoreCheckoutStore(
     val checkout: StateFlow<CheckoutResponse?> = _checkout.asStateFlow()
 
     private fun publishCheckout(response: CheckoutResponse) {
-        crCheckoutPointsDebug("STORE: earned_points=${response.extensions?.criosRango?.earnedPoints ?: "null"}")
         _checkout.value = response
     }
     private val _cart = MutableStateFlow(StoreCart())
