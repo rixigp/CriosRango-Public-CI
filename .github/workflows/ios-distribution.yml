@@ -14,9 +14,8 @@ permissions:
 env:
   EXPECTED_BUNDLE_ID: "es.criosrango.app"
   EXPECTED_TEAM_ID: "3793344J72"
-  EXPECTED_VERSION_NAME: "1.0.1"
-  EXPECTED_VERSION_CODE: "20005"
   EXPECTED_PROFILE_NAME: "CriosRango AppStore 2.0.1"
+  EXPECTED_RELEASE_SHA: "0fa945227d00b057271969e002898c6f463aa5dd"
   TARGET_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.target_sha || github.sha }}
 
 jobs:
@@ -26,18 +25,24 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Guard main provenance before checkout or build
+      - name: Guard approved release-branch provenance before checkout or build
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_SHA: ${{ inputs.target_sha }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "::error::iOS Distribution must be dispatched from main"; exit 1; }
-          [[ "$TARGET_SHA" =~ ^[0-9a-fA-F]{40}$ ]] || { echo "::error::target_sha must be exactly 40 hexadecimal characters"; exit 1; }
-          CURRENT_MAIN_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
-          [[ "$CURRENT_MAIN_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Could not resolve current main SHA"; exit 1; }
-          [[ "$TARGET_SHA" == "$CURRENT_MAIN_SHA" ]] || { echo "::error::target_sha is not current main"; exit 1; }
+          [[ "$GITHUB_REF" == "refs/heads/main" || "$GITHUB_REF" == "refs/heads/develop-1.0.5" ]] || { echo "::error::iOS Distribution is restricted to main or develop-1.0.5"; exit 1; }
+          [[ "$TARGET_SHA" == "$EXPECTED_RELEASE_SHA" ]] || { echo "::error::target_sha must equal approved application SHA $EXPECTED_RELEASE_SHA"; exit 1; }
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::target_sha must be exactly 40 lowercase hexadecimal characters"; exit 1; }
+          COMPARE_JSON="$RUNNER_TEMP/release-compare.json"
+          gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...$GITHUB_SHA" > "$COMPARE_JSON"
+          COMPARE_STATUS="$(jq -r '.status' "$COMPARE_JSON")"
+          [[ "$COMPARE_STATUS" == "ahead" || "$COMPARE_STATUS" == "identical" ]] || { echo "::error::Workflow HEAD is not a descendant of the approved application SHA"; exit 1; }
+          jq -e '([.files[]?.filename | select(startswith(".github/workflows/"))] | length) == (.files | length)' "$COMPARE_JSON" >/dev/null || { echo "::error::Commits after the approved application SHA include non-workflow changes"; exit 1; }
+          echo "Application release SHA: $TARGET_SHA"
+          echo "Workflow definition SHA: $GITHUB_SHA"
+          echo "Post-release changes are restricted to .github/workflows/**."
 
       - name: Checkout exact target SHA
         uses: actions/checkout@v7
@@ -75,26 +80,28 @@ jobs:
           XCODE_VERSION="$(printf '%s\n' "$XCODE_INFO" | awk '/^Xcode / {print $2; exit}')"
           test "$XCODE_VERSION" = "26.6"
 
-      - name: Read and validate release version
+      - name: Read and validate release version from Xcode project
         id: app-version
         shell: bash
         run: |
           set -euo pipefail
-          VERSION_NAME="$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | head -1 | sed -E 's/.*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/')"
-          VERSION_CODE="$(grep -E 'versionCode[[:space:]]*=' app/build.gradle.kts | head -1 | sed -E 's/.*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/')"
-          test -n "$VERSION_NAME"
-          test -n "$VERSION_CODE"
-          if [[ "$VERSION_NAME" != "$EXPECTED_VERSION_NAME" ]]; then
-            echo "::error::Unexpected versionName: $VERSION_NAME"
-            exit 1
-          fi
-          if [[ "$VERSION_CODE" != "$EXPECTED_VERSION_CODE" ]]; then
-            echo "::error::Unexpected versionCode: $VERSION_CODE"
-            exit 1
-          fi
+          SETTINGS="$RUNNER_TEMP/ios-release-build-settings.txt"
+          xcodebuild -project iosApp/iosApp.xcodeproj -target CriosRangoKMPSpike -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -showBuildSettings > "$SETTINGS"
+          VERSION_NAME="$(awk -F ' = ' '/^[[:space:]]*MARKETING_VERSION = / {print $2; exit}' "$SETTINGS")"
+          VERSION_CODE="$(awk -F ' = ' '/^[[:space:]]*CURRENT_PROJECT_VERSION = / {print $2; exit}' "$SETTINGS")"
+          ANDROID_VERSION_NAME="$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | head -1 | sed -E 's/.*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/')"
+          ANDROID_VERSION_CODE="$(grep -E 'versionCode[[:space:]]*=' app/build.gradle.kts | head -1 | sed -E 's/.*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/')"
+          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid Xcode MARKETING_VERSION: $VERSION_NAME"; exit 1; }
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "::error::Invalid Xcode CURRENT_PROJECT_VERSION: $VERSION_CODE"; exit 1; }
+          [[ "$ANDROID_VERSION_NAME" == "$VERSION_NAME" ]] || { echo "::error::Android/iOS marketing version mismatch"; exit 1; }
+          [[ "$ANDROID_VERSION_CODE" == "$VERSION_CODE" ]] || { echo "::error::Android/iOS build number mismatch"; exit 1; }
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "Release version: $VERSION_NAME / $VERSION_CODE"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "MARKETING_VERSION=$VERSION_NAME"
+          echo "CURRENT_PROJECT_VERSION=$VERSION_CODE"
+          echo "Android/iOS version and build correlation: PASS"
 
       - name: Validate exact iOS AppIcon source set
         shell: bash
@@ -347,8 +354,8 @@ jobs:
             exit 1
           fi
           test "$EFFECTIVE_ENTITLEMENTS" = "$RELEASE_ENTITLEMENTS"
-          test "$EFFECTIVE_VERSION" = "$EXPECTED_VERSION_NAME"
-          test "$EFFECTIVE_BUILD" = "$EXPECTED_VERSION_CODE"
+          test "$EFFECTIVE_VERSION" = "$VERSION_NAME"
+          test "$EFFECTIVE_BUILD" = "$VERSION_CODE"
           test -f "$RELEASE_ENTITLEMENTS"
           test "$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$RELEASE_ENTITLEMENTS")" = "production"
 
@@ -418,8 +425,8 @@ jobs:
           BUILD_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Info.plist")"
           PACKAGE_TYPE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$APP_PATH/Info.plist")"
           test "$BUNDLE_ID" = "$EXPECTED_BUNDLE_ID"
-          test "$SHORT_VERSION" = "$EXPECTED_VERSION_NAME"
-          test "$BUILD_VERSION" = "$EXPECTED_VERSION_CODE"
+          test "$SHORT_VERSION" = "$VERSION_NAME"
+          test "$BUILD_VERSION" = "$VERSION_CODE"
           if [[ "$PACKAGE_TYPE" != "APPL" ]]; then
             echo "::error::Signed archive CFBundlePackageType is '$PACKAGE_TYPE'; expected APPL"
             exit 1
@@ -524,8 +531,8 @@ jobs:
           IPA_BUILD_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$IPA_APP/Info.plist")"
           IPA_PACKAGE_TYPE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$IPA_APP/Info.plist")"
           test "$IPA_BUNDLE_ID" = "$EXPECTED_BUNDLE_ID"
-          test "$IPA_SHORT_VERSION" = "$EXPECTED_VERSION_NAME"
-          test "$IPA_BUILD_VERSION" = "$EXPECTED_VERSION_CODE"
+          test "$IPA_SHORT_VERSION" = "$VERSION_NAME"
+          test "$IPA_BUILD_VERSION" = "$VERSION_CODE"
           if [[ "$IPA_PACKAGE_TYPE" != "APPL" ]]; then
             echo "::error::Exported IPA CFBundlePackageType is '$IPA_PACKAGE_TYPE'; expected APPL"
             exit 1

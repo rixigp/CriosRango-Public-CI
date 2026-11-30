@@ -7,8 +7,16 @@ on:
         description: "Validated iOS Distribution Archive run number to upload (for example 2)"
         required: true
         type: string
+      version_name:
+        description: "Version to upload; must match the signed source report"
+        required: true
+        type: string
+      build_number:
+        description: "Build number to upload; must match the signed source report"
+        required: true
+        type: string
       confirm_upload:
-        description: "Type UPLOAD_1.0.1_20005 to confirm transport upload only"
+        description: "Type UPLOAD_<version_name>_<build_number> to confirm transport upload only"
         required: true
         type: string
 
@@ -17,7 +25,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ios-appstore-upload-1.0.1-20005
+  group: ios-appstore-upload-${{ inputs.version_name }}-${{ inputs.build_number }}
   cancel-in-progress: false
 
 env:
@@ -26,10 +34,11 @@ env:
   EXPECTED_SOURCE_RUN_NUMBER: ${{ inputs.source_run_number }}
   EXPECTED_BUNDLE_ID: "es.criosrango.app"
   EXPECTED_TEAM_ID: "3793344J72"
-  EXPECTED_VERSION_NAME: "1.0.1"
-  EXPECTED_VERSION_CODE: "20005"
-  EXPECTED_IPA_ARTIFACT: "CriosRango-v1.0.1-build20005-ipa"
-  EXPECTED_REPORT_ARTIFACT: "CriosRango-v1.0.1-build20005-ios-release-report"
+  EXPECTED_RELEASE_SHA: "0fa945227d00b057271969e002898c6f463aa5dd"
+  REQUESTED_VERSION_NAME: ${{ inputs.version_name }}
+  REQUESTED_VERSION_CODE: ${{ inputs.build_number }}
+  EXPECTED_IPA_ARTIFACT: CriosRango-v${{ inputs.version_name }}-build${{ inputs.build_number }}-ipa
+  EXPECTED_REPORT_ARTIFACT: CriosRango-v${{ inputs.version_name }}-build${{ inputs.build_number }}-ios-release-report
 
 jobs:
   upload-app-store-connect:
@@ -45,10 +54,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${{ inputs.confirm_upload }}" != "UPLOAD_1.0.1_20005" ]]; then
-            echo "::error::Upload confirmation text does not match the required value"
-            exit 1
-          fi
+          EXPECTED_CONFIRM="UPLOAD_${REQUESTED_VERSION_NAME}_${REQUESTED_VERSION_CODE}"
+          [[ "${{ inputs.confirm_upload }}" == "$EXPECTED_CONFIRM" ]] || { echo "::error::Upload confirmation text does not match $EXPECTED_CONFIRM"; exit 1; }
+          [[ "$GITHUB_REF" == "refs/heads/develop-1.0.5" ]] || { echo "::error::App Store Connect upload must be dispatched from develop-1.0.5"; exit 1; }
+          [[ "$REQUESTED_VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid version_name input"; exit 1; }
+          [[ "$REQUESTED_VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "::error::Invalid build_number input"; exit 1; }
           if ! [[ "$EXPECTED_SOURCE_RUN_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::source_run_number must be a positive integer"
             exit 1
@@ -87,8 +97,8 @@ jobs:
           test "$RUN_STATUS" = "completed"
           test "$RUN_CONCLUSION" = "success"
           test "$RUN_EVENT" = "workflow_dispatch"
-          if [[ "$RUN_BRANCH" != "main" ]]; then
-            echo "::error::Source distribution run must originate from main"
+          if [[ "$RUN_BRANCH" != "develop-1.0.5" ]]; then
+            echo "::error::Source distribution run must originate from develop-1.0.5"
             exit 1
           fi
           if ! [[ "$RUN_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -100,20 +110,10 @@ jobs:
             exit 1
           fi
 
-          CURRENT_MAIN_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
-          if ! [[ "$CURRENT_MAIN_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Current main SHA is invalid"
-            exit 1
-          fi
-          if [[ "$RUN_HEAD_SHA" != "$CURRENT_MAIN_SHA" ]]; then
-            echo "::error::Source distribution run SHA is not current main"
-            echo "Source run SHA: $RUN_HEAD_SHA"
-            echo "Current main SHA: $CURRENT_MAIN_SHA"
-            exit 1
-          fi
-
-          echo "Current main SHA: $CURRENT_MAIN_SHA"
+          echo "Source workflow-definition SHA: $RUN_HEAD_SHA"
+          echo "Application release SHA will be independently verified from the signed release report."
           echo "run_id=$SOURCE_RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$RUN_HEAD_SHA" >> "$GITHUB_OUTPUT"
           echo "head_sha=$RUN_HEAD_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Download signed IPA from exact source run
@@ -153,9 +153,12 @@ jobs:
           test -s "$REPORT_PATH"
 
           REPORT_TARGET_SHA="$(sed -n 's/^target_sha=//p' "$REPORT_PATH")"
-          CURRENT_MAIN_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
-          [[ "$CURRENT_MAIN_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Current main SHA is invalid"; exit 1; }
-          [[ "$REPORT_TARGET_SHA" == "$CURRENT_MAIN_SHA" ]] || { echo "::error::Release report SHA is not current main"; exit 1; }
+          [[ "$REPORT_TARGET_SHA" == "$EXPECTED_RELEASE_SHA" ]] || { echo "::error::Release report does not identify the approved application SHA"; exit 1; }
+          COMPARE_JSON="$RUNNER_TEMP/source-workflow-compare.json"
+          gh api "repos/$GITHUB_REPOSITORY/compare/$REPORT_TARGET_SHA...$SOURCE_RUN_HEAD_SHA" > "$COMPARE_JSON"
+          COMPARE_STATUS="$(jq -r '.status' "$COMPARE_JSON")"
+          [[ "$COMPARE_STATUS" == "ahead" || "$COMPARE_STATUS" == "identical" ]] || { echo "::error::Source workflow HEAD is not based on approved application SHA"; exit 1; }
+          jq -e '([.files[]?.filename | select(startswith(".github/workflows/"))] | length) == (.files | length)' "$COMPARE_JSON" >/dev/null || { echo "::error::Source run includes non-workflow changes after the approved application SHA"; exit 1; }
           REPORT_VERSION="$(sed -n 's/^version=//p' "$REPORT_PATH")"
           REPORT_BUILD="$(sed -n 's/^build=//p' "$REPORT_PATH")"
           REPORT_BUNDLE_ID="$(sed -n 's/^bundle_id=//p' "$REPORT_PATH")"
@@ -174,8 +177,8 @@ jobs:
             exit 1
           fi
           test "$REPORT_TARGET_SHA" = "$SOURCE_RUN_HEAD_SHA"
-          test "$REPORT_VERSION" = "$EXPECTED_VERSION_NAME"
-          test "$REPORT_BUILD" = "$EXPECTED_VERSION_CODE"
+          test "$REPORT_VERSION" = "$REQUESTED_VERSION_NAME"
+          test "$REPORT_BUILD" = "$REQUESTED_VERSION_CODE"
           test "$REPORT_BUNDLE_ID" = "$EXPECTED_BUNDLE_ID"
           test "$REPORT_TEAM_ID" = "$EXPECTED_TEAM_ID"
           test "$REPORT_PACKAGE_TYPE" = "APPL"
@@ -224,8 +227,8 @@ jobs:
           BUILD_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$IPA_APP/Info.plist")"
           PACKAGE_TYPE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$IPA_APP/Info.plist")"
           test "$BUNDLE_ID" = "$EXPECTED_BUNDLE_ID"
-          test "$SHORT_VERSION" = "$EXPECTED_VERSION_NAME"
-          test "$BUILD_VERSION" = "$EXPECTED_VERSION_CODE"
+          test "$SHORT_VERSION" = "$REQUESTED_VERSION_NAME"
+          test "$BUILD_VERSION" = "$REQUESTED_VERSION_CODE"
           test "$PACKAGE_TYPE" = "APPL"
 
           codesign --verify --deep --strict --verbose=2 "$IPA_APP"

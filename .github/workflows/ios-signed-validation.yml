@@ -4,12 +4,13 @@ on:
   push:
     branches:
       - 'develop/1.0.*'
+      - 'develop-1.0.5'
     paths:
       - .github/workflows/ios-signed-validation.yml
   workflow_dispatch:
     inputs:
       target_sha:
-        description: "Exact commit SHA to build from the current develop/1.0.x release branch"
+        description: "Exact approved application SHA to build"
         required: true
         type: string
 
@@ -20,12 +21,13 @@ env:
   EXPECTED_BUNDLE_ID: "es.criosrango.app"
   EXPECTED_TEAM_ID: "3793344J72"
   EXPECTED_BRANCH: ${{ github.ref_name }}
-  EXPECTED_SHA: ${{ github.event_name == 'push' && github.sha || inputs.target_sha }}
+  EXPECTED_RELEASE_SHA: "0fa945227d00b057271969e002898c6f463aa5dd"
+  EXPECTED_SHA: "0fa945227d00b057271969e002898c6f463aa5dd"
 
 jobs:
   signed-validation:
     name: Build, sign and inspect IPA (artifact only)
-    if: startsWith(github.ref, 'refs/heads/develop/1.0.')
+    if: ${{ github.ref == 'refs/heads/develop-1.0.5' || startsWith(github.ref, 'refs/heads/develop/1.0.') }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -33,23 +35,25 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ github.event_name == 'push' && github.sha || inputs.target_sha }}
+          TARGET_SHA: ${{ inputs.target_sha || ' 0fa945227d00b057271969e002898c6f463aa5dd ' }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/$EXPECTED_BRANCH" && "$EXPECTED_BRANCH" =~ ^develop/1\.0\.[0-9]+$ ]] || { echo "::error::Workflow is restricted to develop/1.0.x release branches; found $EXPECTED_BRANCH"; exit 1; }
+          [[ "$GITHUB_REF" == "refs/heads/$EXPECTED_BRANCH" && ( "$EXPECTED_BRANCH" == "develop-1.0.5" || "$EXPECTED_BRANCH" =~ ^develop/1\.0\.[0-9]+$ ) ]] || { echo "::error::Workflow is restricted to develop/1.0.x release branches plus develop-1.0.5; found $EXPECTED_BRANCH"; exit 1; }
+          [[ "$TARGET_SHA" == "$EXPECTED_RELEASE_SHA" ]] || { echo "::error::Target SHA must equal approved application SHA $EXPECTED_RELEASE_SHA"; exit 1; }
           [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Target SHA must be an exact lowercase 40-character SHA"; exit 1; }
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            [[ "$TARGET_SHA" == "$GITHUB_SHA" ]] || { echo "::error::Push target must equal github.sha"; exit 1; }
-          else
-            CURRENT_BRANCH_SHA="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$EXPECTED_BRANCH" --jq '.object.sha')"
-            [[ "$CURRENT_BRANCH_SHA" == "$TARGET_SHA" ]] || { echo "::error::target_sha must equal the current $EXPECTED_BRANCH HEAD"; exit 1; }
-          fi
+          COMPARE_JSON="$RUNNER_TEMP/release-compare.json"
+          gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...$GITHUB_SHA" > "$COMPARE_JSON"
+          COMPARE_STATUS="$(jq -r '.status' "$COMPARE_JSON")"
+          [[ "$COMPARE_STATUS" == "ahead" || "$COMPARE_STATUS" == "identical" ]] || { echo "::error::Workflow HEAD is not a descendant of the approved application SHA"; exit 1; }
+          jq -e '([.files[]?.filename | select(startswith(".github/workflows/"))] | length) == (.files | length)' "$COMPARE_JSON" >/dev/null || { echo "::error::Commits after the approved application SHA include non-workflow changes"; exit 1; }
           echo "Validation target SHA: $TARGET_SHA"
+          echo "Workflow definition SHA: $GITHUB_SHA"
+          echo "Post-release changes are restricted to .github/workflows/**."
 
       - name: Checkout exact target SHA
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || inputs.target_sha }}
+          ref: ${{ env.EXPECTED_SHA }}
 
       - name: Verify checkout and select Xcode
         shell: bash
