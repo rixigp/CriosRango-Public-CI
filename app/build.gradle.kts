@@ -53,8 +53,8 @@ android {
         applicationId = "es.criosrango.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 30029
-        versionName = "1.0.4"
+        versionCode = 30030
+        versionName = "1.0.5"
     }
     signingConfigs {
         getByName("debug") {
