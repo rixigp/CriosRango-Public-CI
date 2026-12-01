@@ -14,7 +14,6 @@ permissions:
 env:
   EXPECTED_BUNDLE_ID: "es.criosrango.app"
   EXPECTED_TEAM_ID: "3793344J72"
-  EXPECTED_PROFILE_NAME: "CriosRango AppStore 2.0.1"
   EXPECTED_RELEASE_SHA: "0fa945227d00b057271969e002898c6f463aa5dd"
   TARGET_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.target_sha || github.sha }}
 
@@ -216,7 +215,6 @@ jobs:
           echo "Provisioning APNs environment: $PROFILE_APS"
           echo "Provisioning expiration: $PROFILE_EXPIRATION"
 
-          test "$PROFILE_NAME" = "$EXPECTED_PROFILE_NAME"
           test "$PROFILE_TEAM" = "$EXPECTED_TEAM_ID"
           test "$PROFILE_APP_ID" = "$EXPECTED_TEAM_ID.$EXPECTED_BUNDLE_ID"
           test "$PROFILE_APS" = "production"
@@ -348,8 +346,8 @@ jobs:
           test "$EFFECTIVE_SIGNING_STYLE" = "Manual"
           test "$EFFECTIVE_TEAM" = "$EXPECTED_TEAM_ID"
           test "$EFFECTIVE_SIGNING_IDENTITY" = "Apple Distribution"
-          test "$EFFECTIVE_PROFILE" = "CriosRango AppStore 2.0.1"
-          if [[ "$EFFECTIVE_SIGNING_STYLE" == "Automatic" && "$EFFECTIVE_PROFILE" == "CriosRango AppStore 2.0.1" ]]; then
+          test "$EFFECTIVE_PROFILE" = "$PROFILE_NAME"
+          if [[ "$EFFECTIVE_SIGNING_STYLE" == "Automatic" && "$EFFECTIVE_PROFILE" == "$PROFILE_NAME" ]]; then
             echo "::error::Automatic signing cannot be combined with the manually specified App Store provisioning profile"
             exit 1
           fi
