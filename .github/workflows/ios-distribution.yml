@@ -312,11 +312,13 @@ jobs:
           VERSION_NAME: ${{ steps.app-version.outputs.version_name }}
           VERSION_CODE: ${{ steps.app-version.outputs.version_code }}
           PROFILE_UUID: ${{ steps.profile.outputs.profile_uuid }}
+          PROFILE_NAME: ${{ steps.profile.outputs.profile_name }}
           SIGNING_SHA1: ${{ steps.signing.outputs.signing_sha1 }}
           RELEASE_ENTITLEMENTS: ${{ steps.entitlements.outputs.release_entitlements }}
         shell: bash
         run: |
           set -euo pipefail
+          [[ -n "$PROFILE_NAME" ]] || { echo "::error::Decoded provisioning profile name output is empty"; exit 1; }
           SETTINGS_FILE="$RUNNER_TEMP/ios-distribution-build-settings.txt"
           xcodebuild \
             -project iosApp/iosApp.xcodeproj \
@@ -325,6 +327,7 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             CODE_SIGN_ENTITLEMENTS="$RELEASE_ENTITLEMENTS" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
             -showBuildSettings > "$SETTINGS_FILE"
 
           for KEY in CONFIGURATION PRODUCT_BUNDLE_IDENTIFIER PRODUCT_NAME CODE_SIGN_STYLE DEVELOPMENT_TEAM CODE_SIGN_IDENTITY PROVISIONING_PROFILE_SPECIFIER CODE_SIGN_ENTITLEMENTS MARKETING_VERSION CURRENT_PROJECT_VERSION SWIFT_OPTIMIZATION_LEVEL FRAMEWORK_SEARCH_PATHS; do
@@ -377,11 +380,13 @@ jobs:
           VERSION_NAME: ${{ steps.app-version.outputs.version_name }}
           VERSION_CODE: ${{ steps.app-version.outputs.version_code }}
           PROFILE_UUID: ${{ steps.profile.outputs.profile_uuid }}
+          PROFILE_NAME: ${{ steps.profile.outputs.profile_name }}
           SIGNING_SHA1: ${{ steps.signing.outputs.signing_sha1 }}
           RELEASE_ENTITLEMENTS: ${{ steps.entitlements.outputs.release_entitlements }}
         shell: bash
         run: |
           set -euo pipefail
+          [[ -n "$PROFILE_NAME" ]] || { echo "::error::Decoded provisioning profile name output is empty"; exit 1; }
           ARCHIVE_PATH="$RUNNER_TEMP/CriosRango.xcarchive"
           ARCHIVE_LOG="$RUNNER_TEMP/CriosRango-signed-archive.log"
           rm -rf "$ARCHIVE_PATH"
@@ -395,6 +400,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath "$ARCHIVE_PATH" \
             CODE_SIGN_ENTITLEMENTS="$RELEASE_ENTITLEMENTS" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
             MARKETING_VERSION="$VERSION_NAME" \
             CURRENT_PROJECT_VERSION="$VERSION_CODE" \
             archive 2>&1 | tee "$ARCHIVE_LOG"
